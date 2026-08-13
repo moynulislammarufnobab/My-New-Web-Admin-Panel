@@ -77,20 +77,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ setActiveTab, onVi
       }
     });
 
-    // Provide lively defaults if all sample orders occurred today
-    const dataArray = Object.values(daysMap);
-    if (dataArray.every(d => d.revenue === 0) && totalRevenue > 0) {
-      dataArray[0].revenue = 2450; dataArray[0].orders = 1;
-      dataArray[1].revenue = 4800; dataArray[1].orders = 2;
-      dataArray[2].revenue = 3200; dataArray[2].orders = 1;
-      dataArray[3].revenue = 5900; dataArray[3].orders = 3;
-      dataArray[4].revenue = 4200; dataArray[4].orders = 2;
-      dataArray[5].revenue = 6800; dataArray[5].orders = 3;
-      dataArray[6].revenue = totalRevenue; dataArray[6].orders = orders.length;
-    }
-
-    return dataArray;
-  }, [orders, totalRevenue]);
+    return Object.values(daysMap);
+  }, [orders]);
 
   return (
     <div className="space-y-6">
@@ -395,61 +383,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ setActiveTab, onVi
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {orders.slice(0, 5).map((order) => (
-                <tr key={order.id} className="hover:bg-slate-800/40 transition-colors">
-                  <td className="p-3 font-bold text-white font-mono">
-                    #{order.orderNumber || order.id.slice(0, 6)}
-                  </td>
-                  <td className="p-3">
-                    <div className="font-semibold text-slate-200">{order.customerName}</div>
-                    <div className="text-[11px] text-slate-400">{order.customerPhone}</div>
-                  </td>
-                  <td className="p-3">
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      order.deliveryZone === 'sherpur_sadar'
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                        : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                    }`}>
-                      {order.deliveryZone === 'sherpur_sadar' ? 'Sherpur Sadar' : 'Outside'}
-                    </span>
-                  </td>
-                  <td className="p-3">
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
-                      {order.customerIp || '103.112.54.142'}
-                    </span>
-                  </td>
-                  <td className="p-3">
-                    <div className="flex items-center gap-1.5">
-                      <span className="uppercase font-bold text-[10px] text-slate-200">{order.paymentMethod}</span>
-                      {order.paymentStatus === 'approved' ? (
-                        <span className="w-2 h-2 rounded-full bg-emerald-400" title="Paid" />
-                      ) : (
-                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" title="Pending Verification" />
-                      )}
-                    </div>
-                  </td>
-                  <td className="p-3 font-bold text-white">৳{order.totalAmount.toLocaleString()}</td>
-                  <td className="p-3">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      order.orderStatus === 'delivered' ? 'bg-emerald-500/20 text-emerald-300' :
-                      order.orderStatus === 'shipped' ? 'bg-blue-500/20 text-blue-300' :
-                      order.orderStatus === 'processing' ? 'bg-amber-500/20 text-amber-300' :
-                      'bg-slate-700 text-slate-300'
-                    }`}>
-                      {order.orderStatus}
-                    </span>
-                  </td>
-                  <td className="p-3 text-right">
-                    <button
-                      onClick={() => onViewOrder(order)}
-                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-300 transition-colors"
-                      title="View Details"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
+              {orders.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
+                    <ShoppingBag className="w-8 h-8 text-slate-600 mx-auto mb-2 opacity-75" />
+                    <p className="font-semibold text-sm">কোনো অর্ডার পাওয়া যায়নি (No Orders Found)</p>
+                    <p className="text-xs text-slate-500 mt-1">কাস্টমার যখন অর্ডার প্লেস করবেন, তখন এখানে লাইভ শো করবে।</p>
                   </td>
                 </tr>
-              ))}
+              ) : (
+                orders.slice(0, 5).map((order) => (
+                  <tr key={order.id} className="hover:bg-slate-800/40 transition-colors">
+                    <td className="p-3 font-bold text-white font-mono">
+                      #{order.orderNumber || order.id.slice(0, 6)}
+                    </td>
+                    <td className="p-3">
+                      <div className="font-semibold text-slate-200">{order.customerName}</div>
+                      <div className="text-[11px] text-slate-400">{order.customerPhone}</div>
+                    </td>
+                    <td className="p-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        order.deliveryZone === 'sherpur_sadar'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                      }`}>
+                        {order.deliveryZone === 'sherpur_sadar' ? 'Sherpur Sadar' : 'Outside'}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                        {order.customerIp || 'N/A'}
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="uppercase font-bold text-[10px] text-slate-200">{order.paymentMethod}</span>
+                        {order.paymentStatus === 'approved' ? (
+                          <span className="w-2 h-2 rounded-full bg-emerald-400" title="Paid" />
+                        ) : (
+                          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" title="Pending Verification" />
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-3 font-bold text-white">৳{order.totalAmount.toLocaleString()}</td>
+                    <td className="p-3">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        order.orderStatus === 'delivered' ? 'bg-emerald-500/20 text-emerald-300' :
+                        order.orderStatus === 'shipped' ? 'bg-blue-500/20 text-blue-300' :
+                        order.orderStatus === 'processing' ? 'bg-amber-500/20 text-amber-300' :
+                        'bg-slate-700 text-slate-300'
+                      }`}>
+                        {order.orderStatus}
+                      </span>
+                    </td>
+                    <td className="p-3 text-right">
+                      <button
+                        onClick={() => onViewOrder(order)}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-300 transition-colors"
+                        title="View Details"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

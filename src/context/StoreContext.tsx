@@ -75,13 +75,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let unsubs: (() => void)[] = [];
 
     try {
-      // 1. Orders Listener
+      // 1. Orders Listener - Real live orders only (no demo/mock fallback)
       const ordersCol = collection(db, 'orders');
       const unsubOrders = onSnapshot(ordersCol, (snapshot) => {
         setFirestoreConnected(true);
         if (snapshot.empty) {
-          // Initialize state with sample orders if empty in cloud
-          setOrders(sampleOrders.map((o, idx) => ({ ...o, id: `local-ord-${idx + 1}` })));
+          setOrders([]);
         } else {
           const list: Order[] = [];
           snapshot.forEach((d) => {
@@ -97,8 +96,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setOrders(list);
         }
       }, (err) => {
-        console.warn("Orders Firestore listener fallback:", err);
-        setOrders(sampleOrders.map((o, idx) => ({ ...o, id: `ord-${idx + 1}` })));
+        console.warn("Orders Firestore listener error:", err);
+        setOrders([]);
       });
       unsubs.push(unsubOrders);
 
@@ -468,14 +467,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       for (const prod of sampleProducts) {
         await addDoc(collection(db, 'products'), {
           ...prod,
-          createdAt: serverTimestamp()
-        });
-      }
-
-      // Add orders
-      for (const ord of sampleOrders) {
-        await addDoc(collection(db, 'orders'), {
-          ...ord,
           createdAt: serverTimestamp()
         });
       }
