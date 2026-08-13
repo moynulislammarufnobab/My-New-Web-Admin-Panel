@@ -98,7 +98,7 @@ const AdminPortalApp: React.FC = () => {
             <span>Trendify Sherpur Store Core: <strong>Live & Operational</strong></span>
           </div>
           <div className="hidden sm:block font-mono text-[10px] text-slate-400">
-            Firebase: trendifysherpurstore.firebaseapp.com
+            Firebase: trendy-156cb.firebaseapp.com
           </div>
         </footer>
       </div>

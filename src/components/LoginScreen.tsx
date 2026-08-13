@@ -88,7 +88,7 @@ export const LoginScreen: React.FC = () => {
                 <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
                 Firebase Live
               </span>
-              <span className="font-mono text-[10px] text-slate-400">trendifysherpurstore</span>
+              <span className="font-mono text-[10px] text-slate-400">trendy-156cb</span>
             </div>
             <p className="text-[11px] text-slate-400 leading-snug">
               Connected to live Firestore and Authentication SDK.

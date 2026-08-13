@@ -29,13 +29,13 @@ import { Order, Product, SiteSettings, Banner, Coupon, UserProfile, ActivityLog,
 
 // The exact Firebase project credentials provided
 export const firebaseConfig = {
-  apiKey: "AIzaSyC7v3lQ5Jrk64_8dz64RmDb6QZGAZ3mKvk",
-  authDomain: "trendifysherpurstore.firebaseapp.com",
-  projectId: "trendifysherpurstore",
-  storageBucket: "trendifysherpurstore.firebasestorage.app",
-  messagingSenderId: "153123689461",
-  appId: "1:153123689461:web:cab55834be953b6f0c46bc",
-  measurementId: "G-8B6GBDL0T6"
+  apiKey: "AIzaSyAc1yQ9_hzKmdB1r8QP_yHZmylVdQQ5lrA",
+  authDomain: "trendy-156cb.firebaseapp.com",
+  projectId: "trendy-156cb",
+  storageBucket: "trendy-156cb.firebasestorage.app",
+  messagingSenderId: "595823018131",
+  appId: "1:595823018131:web:e6f6af241646cb07b68d66",
+  measurementId: "G-Z3HQ2BGXG5"
 };
 
 // Initialize Firebase safely
