@@ -55,23 +55,27 @@ export const EditOrderModal: React.FC<EditOrderModalProps> = ({
     e.preventDefault();
     setIsSaving(true);
 
-    await updateOrderDetails(order.id, {
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerEmail: customerEmail.trim(),
-      deliveryAddress: deliveryAddress.trim(),
-      thana: thana.trim(),
-      deliveryZone,
-      totalAmount: Number(totalAmount),
-      deliveryFee: Number(deliveryFee),
-      paymentStatus,
-      orderStatus,
-      transactionId: transactionId.trim(),
-      adminNotes: adminNotes.trim(),
-    });
-
-    setIsSaving(false);
-    onClose();
+    try {
+      await updateOrderDetails(order.id, {
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        customerEmail: customerEmail.trim(),
+        deliveryAddress: deliveryAddress.trim(),
+        thana: thana.trim(),
+        deliveryZone,
+        totalAmount: Number(totalAmount),
+        deliveryFee: Number(deliveryFee),
+        paymentStatus,
+        orderStatus,
+        transactionId: transactionId.trim(),
+        adminNotes: adminNotes.trim(),
+      });
+    } catch (err) {
+      console.error("Save order error:", err);
+    } finally {
+      setIsSaving(false);
+      onClose();
+    }
   };
 
   return (

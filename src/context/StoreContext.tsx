@@ -59,6 +59,14 @@ interface StoreContextType {
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
+// Safe Timeout Promise Helper to prevent UI lockups during network delays/offline/rules
+const withTimeout = <T,>(promise: Promise<T>, timeoutMs = 2500): Promise<T> => {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('Firestore timeout')), timeoutMs))
+  ]);
+};
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { adminProfile, addNotification } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
@@ -194,265 +202,277 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Update Order Status
   const updateOrderStatus = async (orderId: string, status: OrderStatus, note?: string) => {
-    try {
-      // Optimistic local update
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, orderStatus: status, adminNotes: note || o.adminNotes } : o))
-      );
+    // Optimistic local update
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, orderStatus: status, adminNotes: note || o.adminNotes } : o))
+    );
+    addNotification(`Order status updated to ${status.toUpperCase()}`, 'success');
 
-      // Firestore update
+    try {
       const orderRef = doc(db, 'orders', orderId);
-      await updateDoc(orderRef, {
+      await withTimeout(updateDoc(orderRef, {
         orderStatus: status,
         updatedAt: serverTimestamp(),
         ...(note ? { adminNotes: note } : {})
-      });
-
-      await logAdminAction(adminProfile?.email || 'admin', `Updated Order #${orderId} status to ${status}`, 'order', orderId, note || '');
-      addNotification(`Order status updated to ${status.toUpperCase()}`, 'success');
+      }));
+      logAdminAction(adminProfile?.email || 'admin', `Updated Order #${orderId} status to ${status}`, 'order', orderId, note || '');
     } catch (err: any) {
-      console.warn("Firestore update error, saved in local session:", err);
-      addNotification(`Status updated to ${status.toUpperCase()}`, 'success');
+      console.warn("Firestore order update sync note/offline:", err);
     }
   };
 
   // Update Payment Status (Approve / Reject)
   const updatePaymentStatus = async (orderId: string, status: PaymentStatus, note?: string) => {
-    try {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: status, ...(status === 'approved' && o.orderStatus === 'pending' ? { orderStatus: 'processing' } : {}) } : o))
-      );
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, paymentStatus: status, ...(status === 'approved' && o.orderStatus === 'pending' ? { orderStatus: 'processing' } : {}) } : o))
+    );
+    addNotification(status === 'approved' ? 'Payment Approved & Verified! Order moved to Processing.' : 'Payment marked as Rejected.', status === 'approved' ? 'success' : 'error');
 
+    try {
       const orderRef = doc(db, 'orders', orderId);
-      await updateDoc(orderRef, {
+      await withTimeout(updateDoc(orderRef, {
         paymentStatus: status,
         ...(status === 'approved' ? { orderStatus: 'processing' } : {}),
         updatedAt: serverTimestamp()
-      });
-
-      await logAdminAction(adminProfile?.email || 'admin', `Payment ${status === 'approved' ? 'APPROVED' : 'REJECTED'} for Order #${orderId}`, 'order', orderId, note || '');
-      addNotification(status === 'approved' ? 'Payment Approved & Verified! Order moved to Processing.' : 'Payment has been Marked as Rejected.', status === 'approved' ? 'success' : 'error');
+      }));
+      logAdminAction(adminProfile?.email || 'admin', `Payment ${status === 'approved' ? 'APPROVED' : 'REJECTED'} for Order #${orderId}`, 'order', orderId, note || '');
     } catch (err) {
-      console.warn("Payment status updated locally:", err);
-      addNotification(`Payment status updated to ${status}`, 'success');
+      console.warn("Firestore payment update sync:", err);
     }
   };
 
   // Update Full Order Details (Edit Order)
   const updateOrderDetails = async (orderId: string, updatedFields: Partial<Order>) => {
-    try {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, ...updatedFields } : o))
-      );
+    setOrders((prev) =>
+      prev.map((o) => (o.id === orderId ? { ...o, ...updatedFields } : o))
+    );
+    addNotification(`Order #${orderId.slice(0, 6)} updated successfully`, 'success');
 
+    try {
       const orderRef = doc(db, 'orders', orderId);
-      await updateDoc(orderRef, {
+      await withTimeout(updateDoc(orderRef, {
         ...updatedFields,
         updatedAt: serverTimestamp()
-      });
-
-      await logAdminAction(adminProfile?.email || 'admin', `Modified details for Order #${orderId}`, 'order', orderId, JSON.stringify(updatedFields));
-      addNotification(`Order #${orderId} updated successfully`, 'success');
+      }));
+      logAdminAction(adminProfile?.email || 'admin', `Modified details for Order #${orderId}`, 'order', orderId, JSON.stringify(updatedFields));
     } catch (err) {
-      console.warn("Order details updated locally:", err);
-      addNotification(`Order updated locally`, 'success');
+      console.warn("Firestore update details sync:", err);
     }
   };
 
   // Delete Order
   const deleteOrder = async (orderId: string) => {
+    setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    addNotification('Order removed from records', 'info');
+
     try {
-      setOrders((prev) => prev.filter((o) => o.id !== orderId));
       const orderRef = doc(db, 'orders', orderId);
-      await deleteDoc(orderRef);
-      await logAdminAction(adminProfile?.email || 'admin', `Deleted Order #${orderId}`, 'order', orderId, '');
-      addNotification('Order removed from store records', 'info');
+      await withTimeout(deleteDoc(orderRef));
+      logAdminAction(adminProfile?.email || 'admin', `Deleted Order #${orderId}`, 'order', orderId, '');
     } catch (err) {
-      console.warn("Deleted order locally:", err);
-      addNotification('Order removed', 'info');
+      console.warn("Firestore delete order sync:", err);
     }
   };
 
   // Product CRUD
   const addProduct = async (product: Omit<Product, 'id'>) => {
+    const tempId = `prod-${Date.now()}`;
+    const newProd: Product = { ...product, id: tempId };
+    
+    // Instant local state update & UI notification
+    setProducts((prev) => [newProd, ...prev]);
+    addNotification(`Product "${product.title}" saved successfully!`, 'success');
+
     try {
       const productsCol = collection(db, 'products');
-      const docRef = await addDoc(productsCol, {
+      const docRef = await withTimeout(addDoc(productsCol, {
         ...product,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
-      });
+      }));
 
-      const newProd: Product = { ...product, id: docRef.id };
-      setProducts((prev) => [newProd, ...prev]);
-      await logAdminAction(adminProfile?.email || 'admin', `Created new product "${product.title}"`, 'product', docRef.id, `Price: ৳${product.price}`);
-      addNotification(`Product "${product.title}" published!`, 'success');
+      if (docRef?.id) {
+        setProducts((prev) => prev.map((p) => (p.id === tempId ? { ...p, id: docRef.id } : p)));
+        logAdminAction(adminProfile?.email || 'admin', `Created product "${product.title}"`, 'product', docRef.id, `Price: ৳${product.price}`);
+      }
     } catch (err) {
-      const localId = `prod-${Date.now()}`;
-      const newProd: Product = { ...product, id: localId };
-      setProducts((prev) => [newProd, ...prev]);
-      addNotification(`Product "${product.title}" created!`, 'success');
+      console.warn("Firestore product save fallback (saved locally):", err);
     }
   };
 
   const updateProduct = async (productId: string, product: Partial<Product>) => {
+    setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, ...product } : p)));
+    addNotification('Product updated successfully', 'success');
+
     try {
-      setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, ...product } : p)));
       const prodRef = doc(db, 'products', productId);
-      await updateDoc(prodRef, {
+      await withTimeout(updateDoc(prodRef, {
         ...product,
         updatedAt: serverTimestamp()
-      });
-      await logAdminAction(adminProfile?.email || 'admin', `Updated product #${productId}`, 'product', productId, JSON.stringify(product));
-      addNotification('Product updated successfully', 'success');
+      }));
+      logAdminAction(adminProfile?.email || 'admin', `Updated product #${productId}`, 'product', productId, JSON.stringify(product));
     } catch (err) {
-      console.warn("Product updated locally:", err);
-      addNotification('Product updated', 'success');
+      console.warn("Firestore update product sync:", err);
     }
   };
 
   const deleteProduct = async (productId: string) => {
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+    addNotification('Product deleted from catalog', 'info');
+
     try {
-      setProducts((prev) => prev.filter((p) => p.id !== productId));
       const prodRef = doc(db, 'products', productId);
-      await deleteDoc(prodRef);
-      await logAdminAction(adminProfile?.email || 'admin', `Deleted product #${productId}`, 'product', productId, '');
-      addNotification('Product deleted from catalog', 'info');
+      await withTimeout(deleteDoc(prodRef));
+      logAdminAction(adminProfile?.email || 'admin', `Deleted product #${productId}`, 'product', productId, '');
     } catch (err) {
-      console.warn("Product deleted locally:", err);
-      addNotification('Product deleted', 'info');
+      console.warn("Firestore delete product sync:", err);
     }
   };
 
   const toggleFlashSale = async (productId: string, isFlashSale: boolean, discountPercent: number = 20) => {
+    setProducts((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, isFlashSale, flashSaleDiscountPercent: discountPercent } : p))
+    );
+    addNotification(`Flash Sale ${isFlashSale ? 'ACTIVATED' : 'DEACTIVATED'} for item`, 'success');
+
     try {
-      setProducts((prev) =>
-        prev.map((p) => (p.id === productId ? { ...p, isFlashSale, flashSaleDiscountPercent: discountPercent } : p))
-      );
       const prodRef = doc(db, 'products', productId);
-      await updateDoc(prodRef, {
+      await withTimeout(updateDoc(prodRef, {
         isFlashSale,
         flashSaleDiscountPercent: discountPercent,
         updatedAt: serverTimestamp()
-      });
-      addNotification(`Flash Sale ${isFlashSale ? 'ACTIVATED' : 'DEACTIVATED'} for item`, 'success');
+      }));
     } catch (err) {
-      addNotification(`Flash sale status updated`, 'success');
+      console.warn("Flash sale update note:", err);
     }
   };
 
   const updateProductStock = async (productId: string, newStock: number) => {
+    const inStock = newStock > 0;
+    setProducts((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, stockCount: newStock, inStock } : p))
+    );
+    addNotification(`Inventory updated to ${newStock} units`, 'success');
+
     try {
-      const inStock = newStock > 0;
-      setProducts((prev) =>
-        prev.map((p) => (p.id === productId ? { ...p, stockCount: newStock, inStock } : p))
-      );
       const prodRef = doc(db, 'products', productId);
-      await updateDoc(prodRef, {
+      await withTimeout(updateDoc(prodRef, {
         stockCount: newStock,
         inStock,
         updatedAt: serverTimestamp()
-      });
-      addNotification(`Inventory updated to ${newStock} units`, 'success');
+      }));
     } catch (err) {
-      addNotification(`Stock adjusted`, 'success');
+      console.warn("Stock update note:", err);
     }
   };
 
   // Site Settings
   const updateSiteSettings = async (newSettings: Partial<SiteSettings>) => {
+    setSiteSettings((prev) => ({ ...prev, ...newSettings }));
+    addNotification('Store settings saved successfully!', 'success');
+
     try {
-      setSiteSettings((prev) => ({ ...prev, ...newSettings }));
       const settingsRef = doc(db, 'siteSettings', 'general');
-      await setDoc(settingsRef, newSettings, { merge: true });
-      await logAdminAction(adminProfile?.email || 'admin', 'Updated Store Configuration & Payments', 'settings', 'general', JSON.stringify(newSettings));
-      addNotification('Store settings saved to live database!', 'success');
+      await withTimeout(setDoc(settingsRef, newSettings, { merge: true }));
+      logAdminAction(adminProfile?.email || 'admin', 'Updated Store Configuration & Payments', 'settings', 'general', JSON.stringify(newSettings));
     } catch (err) {
       console.warn("Settings saved locally:", err);
-      addNotification('Store settings updated', 'success');
     }
   };
 
   // Banners
   const addBanner = async (banner: Omit<Banner, 'id'>) => {
+    const tempId = `banner-${Date.now()}`;
+    setBanners((prev) => [...prev, { ...banner, id: tempId }]);
+    addNotification('New banner created!', 'success');
+
     try {
       const bannersCol = collection(db, 'banners');
-      const docRef = await addDoc(bannersCol, banner);
-      setBanners((prev) => [...prev, { ...banner, id: docRef.id }]);
-      addNotification('New banner created!', 'success');
+      const docRef = await withTimeout(addDoc(bannersCol, banner));
+      if (docRef?.id) {
+        setBanners((prev) => prev.map((b) => (b.id === tempId ? { ...b, id: docRef.id } : b)));
+      }
     } catch (err) {
-      setBanners((prev) => [...prev, { ...banner, id: `banner-${Date.now()}` }]);
-      addNotification('Banner added', 'success');
+      console.warn("Banner add sync:", err);
     }
   };
 
   const updateBanner = async (bannerId: string, banner: Partial<Banner>) => {
+    setBanners((prev) => prev.map((b) => (b.id === bannerId ? { ...b, ...banner } : b)));
+    addNotification('Banner updated', 'success');
+
     try {
-      setBanners((prev) => prev.map((b) => (b.id === bannerId ? { ...b, ...banner } : b)));
       const bRef = doc(db, 'banners', bannerId);
-      await updateDoc(bRef, banner);
-      addNotification('Banner updated', 'success');
+      await withTimeout(updateDoc(bRef, banner));
     } catch (err) {
-      addNotification('Banner updated', 'success');
+      console.warn("Banner update sync:", err);
     }
   };
 
   const deleteBanner = async (bannerId: string) => {
+    setBanners((prev) => prev.filter((b) => b.id !== bannerId));
+    addNotification('Banner removed', 'info');
+
     try {
-      setBanners((prev) => prev.filter((b) => b.id !== bannerId));
       const bRef = doc(db, 'banners', bannerId);
-      await deleteDoc(bRef);
-      addNotification('Banner removed', 'info');
+      await withTimeout(deleteDoc(bRef));
     } catch (err) {
-      addNotification('Banner removed', 'info');
+      console.warn("Banner delete sync:", err);
     }
   };
 
   // Coupons
   const addCoupon = async (coupon: Omit<Coupon, 'id'>) => {
+    const tempId = `coupon-${Date.now()}`;
+    setCoupons((prev) => [...prev, { ...coupon, id: tempId }]);
+    addNotification(`Coupon code ${coupon.code} created!`, 'success');
+
     try {
       const couponsCol = collection(db, 'coupons');
-      const docRef = await addDoc(couponsCol, { ...coupon, createdAt: serverTimestamp() });
-      setCoupons((prev) => [...prev, { ...coupon, id: docRef.id }]);
-      addNotification(`Coupon code ${coupon.code} created!`, 'success');
+      const docRef = await withTimeout(addDoc(couponsCol, { ...coupon, createdAt: serverTimestamp() }));
+      if (docRef?.id) {
+        setCoupons((prev) => prev.map((c) => (c.id === tempId ? { ...c, id: docRef.id } : c)));
+      }
     } catch (err) {
-      setCoupons((prev) => [...prev, { ...coupon, id: `coupon-${Date.now()}` }]);
-      addNotification(`Coupon code ${coupon.code} created!`, 'success');
+      console.warn("Coupon add sync:", err);
     }
   };
 
   const updateCoupon = async (couponId: string, coupon: Partial<Coupon>) => {
+    setCoupons((prev) => prev.map((c) => (c.id === couponId ? { ...c, ...coupon } : c)));
+    addNotification('Coupon updated', 'success');
+
     try {
-      setCoupons((prev) => prev.map((c) => (c.id === couponId ? { ...c, ...coupon } : c)));
       const cRef = doc(db, 'coupons', couponId);
-      await updateDoc(cRef, coupon);
-      addNotification('Coupon updated', 'success');
+      await withTimeout(updateDoc(cRef, coupon));
     } catch (err) {
-      addNotification('Coupon updated', 'success');
+      console.warn("Coupon update sync:", err);
     }
   };
 
   const deleteCoupon = async (couponId: string) => {
+    setCoupons((prev) => prev.filter((c) => c.id !== couponId));
+    addNotification('Coupon deleted', 'info');
+
     try {
-      setCoupons((prev) => prev.filter((c) => c.id !== couponId));
       const cRef = doc(db, 'coupons', couponId);
-      await deleteDoc(cRef);
-      addNotification('Coupon deleted', 'info');
+      await withTimeout(deleteDoc(cRef));
     } catch (err) {
-      addNotification('Coupon deleted', 'info');
+      console.warn("Coupon delete sync:", err);
     }
   };
 
   // Users
   const updateUserRole = async (userId: string, newRole: 'admin' | 'customer' | 'moderator') => {
+    setUsersList((prev) => prev.map((u) => (u.uid === userId ? { ...u, role: newRole } : u)));
+    addNotification(`User privileges updated to ${newRole.toUpperCase()}`, 'success');
+
     try {
-      setUsersList((prev) => prev.map((u) => (u.uid === userId ? { ...u, role: newRole } : u)));
       const uRef = doc(db, 'users', userId);
-      await updateDoc(uRef, { role: newRole });
-      await logAdminAction(adminProfile?.email || 'admin', `Changed role of user ${userId} to ${newRole}`, 'user', userId, '');
-      addNotification(`User privileges updated to ${newRole.toUpperCase()}`, 'success');
+      await withTimeout(updateDoc(uRef, { role: newRole }));
+      logAdminAction(adminProfile?.email || 'admin', `Changed role of user ${userId} to ${newRole}`, 'user', userId, '');
     } catch (err) {
-      addNotification(`User role updated to ${newRole}`, 'success');
+      console.warn("User role sync:", err);
     }
   };
 

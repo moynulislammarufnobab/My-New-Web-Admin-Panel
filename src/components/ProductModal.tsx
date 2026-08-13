@@ -130,9 +130,14 @@ export const ProductModal: React.FC<ProductModalProps> = ({
       flashSaleDiscountPercent: isFlashSale ? Number(flashSaleDiscountPercent) : 0,
     };
 
-    await onSave(productPayload);
-    setIsSubmitting(false);
-    onClose();
+    try {
+      await onSave(productPayload);
+    } catch (err) {
+      console.error("Save product error:", err);
+    } finally {
+      setIsSubmitting(false);
+      onClose();
+    }
   };
 
   return (
